@@ -20,7 +20,8 @@
     "test:watch": "vitest",
     "test:db": "bash scripts/test-migrations.sh",
     "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
-    "test:live": "vitest run --config vitest.live.config.ts"
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "validate:real": "pnpm --filter @forge/worker validate:real"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

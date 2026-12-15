@@ -340,3 +340,58 @@ async function waitFor(condition: () => boolean, timeoutMs = 2000): Promise<void
     await new Promise((r) => setTimeout(r, 5));
   }
 }
+
+describe("Orchestrator — blueprint revisions", () => {
+  const text = (call: { messages: { content: string }[] }) => call.messages.map((m) => m.content).join("\n");
+
+  it("designs a later request as a revision of the project's current (READY) blueprint", async () => {
+    const extended = sampleBlueprintDraft();
+    extended.functional.features.push({
+      id: "notifications",
+      name: "Notifications",
+      description: "Notify users about due tasks.",
+      priority: "should",
+      acceptanceCriteria: ["Users see a notification for tasks due today."],
+    } as (typeof extended.functional.features)[number]);
+    const { provider, orchestrator, db, projectId } = setup([...happySteps(), ok(sampleAnalysis()), ok(extended), ok(samplePlanDraft())]);
+
+    const first = db.addSession({ projectId, prompt: "Build a task manager with projects" });
+    await orchestrator.run(db.claim(first));
+    const second = db.addSession({ projectId, prompt: "Add notifications for due tasks" });
+    const outcome = await orchestrator.run(db.claim(second));
+
+    expect(outcome).toMatchObject({ kind: "ready", blueprint: { version: 2 } });
+    // First run: no revision context. Second run: analysis and design both see v1.
+    expect(text(provider.calls[0]!)).not.toContain("REVISION MODE");
+    for (const call of [provider.calls[3]!, provider.calls[4]!]) {
+      expect(text(call)).toContain("REVISION MODE");
+      expect(text(call)).toContain("Existing blueprint (version 1");
+      expect(text(call)).toContain('"id":"task-list"');
+    }
+    // The planner only ever sees the blueprint it plans.
+    expect(text(provider.calls[5]!)).not.toContain("REVISION MODE");
+
+    const validated = db.eventsFor(second).find((e) => e.type === "blueprint.validated")!;
+    expect(validated.data.revision).toMatchObject({ baseVersion: 1, added: 1, removedCount: 0, keptRatio: 1 });
+    expect(validated.message).toContain("Revision of v1");
+    // The previous version stays readable and unchanged.
+    expect(parseBlueprint(db.blueprints[0]!.content).functional.features.some((f) => f.id === "notifications")).toBe(false);
+  });
+
+  it("does not revise from a blueprint whose session never reached READY", async () => {
+    const { provider, orchestrator, db, projectId } = setup([
+      ok(sampleAnalysis()),
+      ok(sampleBlueprintDraft()),
+      { kind: "error", error: new ProviderError("mock", "PROVIDER_ERROR", "planner down", { retryable: false }) },
+      ...happySteps(),
+    ]);
+    const failed = db.addSession({ projectId, prompt: "Build a task manager with projects" });
+    await orchestrator.run(db.claim(failed));
+    expect(db.session(failed).state).toBe("FAILED");
+
+    const next = db.addSession({ projectId, prompt: "Build a task manager again" });
+    await orchestrator.run(db.claim(next));
+    expect(text(provider.calls[3]!)).not.toContain("REVISION MODE");
+    expect(db.eventsFor(next).find((e) => e.type === "blueprint.validated")!.data.revision).toBeUndefined();
+  });
+});

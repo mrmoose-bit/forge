@@ -41,6 +41,7 @@ missing. See [docs/ENVIRONMENT.md](docs/ENVIRONMENT.md).
 | `pnpm test` | Unit tests (Vitest), no network or credentials required. |
 | `pnpm test:db` | Applies migrations to a throwaway Postgres and runs the RLS + DB integration suites (worker, queue, rate limits). |
 | `pnpm test:live` | **Opt-in** smoke tests against real AI providers (skips unconfigured ones; makes billable requests). |
+| `pnpm validate:real` | **Opt-in, billable**: runs real-model scenarios (Gemini) through the production worker against a disposable database and re-validates everything persisted. See docs/AI_SYSTEM.md. |
 | `pnpm check` | All of the above except `test:db`. |
 
 ## Layout

@@ -12,7 +12,7 @@ import {
   type SessionErrorInfo,
   type SessionStore,
 } from "@forge/orchestration";
-import { canTransition, isSessionState, type GenerationSessionState } from "@forge/shared";
+import { ForgeError, canTransition, isSessionState, type GenerationSessionState } from "@forge/shared";
 import { parseBlueprint, type Blueprint, type Plan, type RequestAnalysis } from "@forge/validation";
 import { query, withTransaction, type Pool, type PoolClient } from "./db";
 
@@ -31,16 +31,37 @@ export class PgSessionStore implements SessionStore {
   ) {}
 
   async loadProject(): Promise<ProjectContext> {
-    const { rows } = await query<{ name: string; description: string }>(
+    const { rows } = await query<{
+      name: string;
+      description: string;
+      blueprint_id: string | null;
+      blueprint_version: number | null;
+      blueprint_content: unknown;
+    }>(
       this.pool,
-      `select p.name, p.description
+      `select p.name, p.description, b.id as blueprint_id, b.version as blueprint_version, b.content as blueprint_content
          from public.projects p
          join public.generation_sessions s on s.project_id = p.id
+         left join public.blueprints b on b.id = p.current_blueprint_id and b.project_id = p.id
         where s.id = $1 and s.lease_token = $2`,
       [this.sessionId, this.leaseToken],
     );
-    if (!rows[0]) throw new LeaseLostError();
-    return rows[0];
+    const row = rows[0];
+    if (!row) throw new LeaseLostError();
+    let currentBlueprint: ProjectContext["currentBlueprint"] = null;
+    if (row.blueprint_id && row.blueprint_version !== null) {
+      // The base of a revision is re-validated like any stored blueprint. A
+      // stored blueprint that no longer validates is a data problem, reported
+      // as such rather than silently designing from scratch.
+      try {
+        currentBlueprint = { id: row.blueprint_id, version: row.blueprint_version, blueprint: parseBlueprint(row.blueprint_content) };
+      } catch (error) {
+        throw new ForgeError("INTERNAL", `The project's current blueprint (v${row.blueprint_version}) failed validation and cannot be revised.`, {
+          cause: error,
+        });
+      }
+    }
+    return { name: row.name, description: row.description, currentBlueprint };
   }
 
   async transition(

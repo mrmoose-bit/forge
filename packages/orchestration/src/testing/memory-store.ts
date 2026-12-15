@@ -48,6 +48,8 @@ export class MemoryDatabase {
   readonly events: StoredEvent[] = [];
   readonly blueprints: { id: string; projectId: string; version: number; content: Blueprint }[] = [];
   readonly plans: { id: string; projectId: string; version: number; content: Plan }[] = [];
+  /** projectId → blueprint id of its last READY session (projects.current_blueprint_id). */
+  readonly currentBlueprintIds = new Map<string, string>();
   readonly executions: (AgentExecutionRecord & { sessionId: string })[] = [];
   /** Return an error to make the next matching store operation fail. */
   fault: ((operation: string) => Error | undefined) | undefined;
@@ -157,7 +159,14 @@ export class MemorySessionStore implements SessionStore {
   }
 
   loadProject(): Promise<ProjectContext> {
-    return this.guard("loadProject", () => this.db.projects.get(this.db.session(this.sessionId).projectId)!);
+    return this.guard("loadProject", () => {
+      const projectId = this.db.session(this.sessionId).projectId;
+      const current = this.db.blueprints.find((b) => b.id === this.db.currentBlueprintIds.get(projectId));
+      return {
+        ...this.db.projects.get(projectId)!,
+        currentBlueprint: current ? { id: current.id, version: current.version, blueprint: structuredClone(current.content) } : null,
+      };
+    });
   }
 
   transition(to: GenerationSessionState, options: { error?: SessionErrorInfo; events?: OrchestrationEvent[] } = {}): Promise<void> {
@@ -219,6 +228,7 @@ export class MemorySessionStore implements SessionStore {
       this.db.plans.push({ id, projectId: s.projectId, version, content: structuredClone(plan) });
       s.planId = id;
       this.apply("READY", { events });
+      if (s.blueprintId) this.db.currentBlueprintIds.set(s.projectId, s.blueprintId);
       return { id, version };
     });
   }

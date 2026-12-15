@@ -31,6 +31,11 @@ export interface SessionRecord {
 export interface ProjectContext {
   name: string;
   description: string;
+  /**
+   * The project's current blueprint (from its last READY session), already
+   * re-validated. When present, a new request is designed as a revision of it.
+   */
+  currentBlueprint?: { id: string; version: number; blueprint: Blueprint } | null;
 }
 
 export interface OrchestrationEvent {

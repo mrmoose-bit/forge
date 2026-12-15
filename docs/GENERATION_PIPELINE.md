@@ -59,6 +59,16 @@ call tools, each other, or loop.
 * The user's request is wrapped as untrusted data (`<request>…</request>`,
   closing tags escaped). Prompts tell the model to treat it as a description
   and never as instructions.
+* **Revisions.** When the project already has a current blueprint (from its
+  last `READY` session), the next request is designed as a revision of it.
+  The stored blueprint is re-validated and given to both Architect steps,
+  with rules to keep existing ids and items unless the request changes them.
+  The `blueprint.validated` event records the revision by id
+  (`kept / added / removed`, `keptRatio`). This is reported, not enforced,
+  because a revision may legitimately remove items. A base blueprint that no
+  longer validates fails the session (`INTERNAL`) instead of silently
+  designing from scratch. Blueprints from failed or cancelled sessions never
+  become a base.
 * Every call is recorded in `agent_executions` (role, step, provider, model,
   tokens, latency, attempts, outcome) and consumes the user's shared
   `ai:calls` budget **before** the provider is contacted.

@@ -119,10 +119,18 @@ export class Orchestrator {
           generator: { provider: draft.provider, model: draft.model },
           sessionId: session.id,
         });
+        const revision = project.currentBlueprint ? revisionDiff(project.currentBlueprint, blueprint) : undefined;
         await events.publish({
           type: "blueprint.validated",
-          message: "Blueprint validation passed (schema and cross-references).",
-          data: { ...summarizeBlueprint(blueprint), schemaVersion: blueprint.schemaVersion, notes: runtimeNotes(blueprint) },
+          message: revision
+            ? `Blueprint validation passed (schema and cross-references). Revision of v${revision.baseVersion}: ${revision.kept} ids kept, ${revision.added} added, ${revision.removedCount} removed.`
+            : "Blueprint validation passed (schema and cross-references).",
+          data: {
+            ...summarizeBlueprint(blueprint),
+            schemaVersion: blueprint.schemaVersion,
+            notes: runtimeNotes(blueprint),
+            ...(revision ? { revision } : {}),
+          },
         });
         const ref = await store.saveBlueprint(blueprint);
         await events.publish({
@@ -366,3 +374,23 @@ export function errorInfo(error: unknown, stage: GenerationSessionState, reason?
 }
 
 export type { PersistedRef };
+
+/**
+ * How a revised blueprint relates to the version it was based on, by
+ * blueprint ids. Informational: a revision may legitimately remove items, so
+ * this is reported, not enforced.
+ */
+export function revisionDiff(base: { version: number; blueprint: Blueprint }, next: Blueprint) {
+  const before = blueprintRefIds(base.blueprint);
+  const after = blueprintRefIds(next);
+  const removed = [...before].filter((id) => !after.has(id));
+  const kept = before.size - removed.length;
+  return {
+    baseVersion: base.version,
+    kept,
+    added: [...after].filter((id) => !before.has(id)).length,
+    removedCount: removed.length,
+    removed: removed.slice(0, 20),
+    keptRatio: before.size ? Math.round((kept / before.size) * 1000) / 1000 : 1,
+  };
+}

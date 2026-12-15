@@ -1,11 +1,9 @@
 import { hostname } from "node:os";
 import { randomUUID } from "node:crypto";
-import { createAIService } from "@forge/ai-providers";
-import { Orchestrator } from "@forge/orchestration";
 import { createLogger } from "@forge/shared";
 import { parseWorkerEnv } from "@forge/shared/env";
-import { PgAIBudget } from "./budget";
 import { createPool } from "./db";
+import { createProductionAI, createProductionOrchestrator } from "./runtime";
 import { Worker } from "./worker";
 
 /**
@@ -18,21 +16,11 @@ async function main(): Promise<void> {
   const workerId = env.FORGE_WORKER_ID ?? `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`;
   // Pool: one connection per concurrent session plus heartbeats/recovery.
   const pool = createPool(env.DATABASE_URL, env.FORGE_WORKER_CONCURRENCY * 2 + 2);
-  const ai = createAIService(env, { onCall: (record) => logger.info("ai.call", { ...record }) });
+  const ai = createProductionAI(env, logger);
   if (ai.registry.ids().length === 0) {
     logger.warn("worker.no_providers", { note: "No AI provider is configured; sessions will fail with NOT_CONFIGURED." });
   }
-  const maxTokens = env.FORGE_AI_MAX_OUTPUT_TOKENS;
-  const orchestrator = new Orchestrator({
-    ai,
-    budget: new PgAIBudget(pool, env.FORGE_RATE_LIMIT_AI_CALLS_PER_HOUR),
-    limits: {
-      analysisMaxOutputTokens: Math.min(4096, maxTokens),
-      blueprintMaxOutputTokens: maxTokens,
-      planMaxOutputTokens: maxTokens,
-    },
-    logger: logger.child({ component: "orchestrator" }),
-  });
+  const orchestrator = createProductionOrchestrator(env, pool, ai, logger);
   const worker = new Worker({
     pool,
     orchestrator,

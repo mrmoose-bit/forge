@@ -96,6 +96,27 @@ describe("worker: full pipeline against Postgres", () => {
     expect(outcome).toMatchObject({ kind: "ready", blueprint: { version: 2 }, plan: { version: 2 } });
     const bp = await pool.query("select parent_id from public.blueprints where id = $1", [(await sessionRow(pool, second)).blueprint_id]);
     expect(bp.rows[0].parent_id).toBe((await sessionRow(pool, session)).blueprint_id);
+    // The second request was designed as a revision of the READY v1 (loaded
+    // from projects.current_blueprint_id and re-validated).
+    const validated = (await eventsOf(pool, second)).find((e) => e.type === "blueprint.validated");
+    expect(validated?.data).toMatchObject({ revision: { baseVersion: 1, removedCount: 0, keptRatio: 1 } });
+    const first = (await eventsOf(pool, session)).find((e) => e.type === "blueprint.validated");
+    expect(first?.data).not.toHaveProperty("revision");
+  });
+
+  it("fails explicitly when the project's current blueprint no longer validates", async () => {
+    const { user, project } = await setupSession();
+    const worker = testWorker(pool, aiWith(new FixtureProvider()));
+    await worker.process((await claimNext(pool, "w1", 30))!);
+    await pool.query(
+      "update public.blueprints set content = content || '{\"schemaVersion\": 99}'::jsonb where project_id = $1",
+      [project],
+    );
+    const next = await enqueue(pool, user, project);
+    await worker.process((await claimNext(pool, "w1", 30))!);
+    const row = await sessionRow(pool, next);
+    expect(row.state).toBe("FAILED");
+    expect(row.error).toMatchObject({ code: "INTERNAL", stage: "ANALYZING" });
   });
 
   it("records provider failures explicitly", async () => {

@@ -209,3 +209,33 @@ directly against the interface to prove it.
 * The rate limit on health and model endpoints is per process.
 * Default models are configuration, not guarantees: vendors retire models.
   Health checks report a missing default model as `degraded`.
+
+## Real-model validation (`pnpm validate:real`)
+
+`apps/worker/src/validation/real-model.ts` runs the M2 pipeline end to end
+against a real Gemini model, using the production wiring (`runtime.ts`):
+adapter, `AIService` policy, orchestrator limits, Postgres store, worker and
+queue. Every verdict comes from data read back from the database and
+validated again.
+
+```bash
+FORGE_VALIDATION_DATABASE_URL=postgresql://…  GEMINI_API_KEY=…  pnpm validate:real --out ./real-model-report [--only A,B,C,F1,…]
+```
+
+* The database must be **disposable** with migrations applied (for example a
+  `supabase/postgres` container). The run creates users, projects and
+  sessions there.
+* Scenarios: A (full-stack web architecture), B (3D experience), C (revision
+  of A's project). Failures: F1 (corrupted output, corrected), F2 (invalid
+  blueprint after all corrections), F3 (deadline shorter than a real call),
+  F4 (unreachable endpoint), F4b (endpoint that never answers), F5 (cancel
+  during a real request) and F6 (worker SIGKILL and recovery).
+* F1/F2 wrap the real provider and corrupt responses it really returned;
+  the report labels them as fault-injected.
+* Bounded: about 30 model requests for a full run.
+* Output: `report.json` (statistics, independent checks, per-call tokens and
+  latency), the persisted blueprints and plans, and a log.
+* `FORGE_VALIDATION_SELFTEST_GEMINI_URL` points the adapter at a fake
+  endpoint, to debug the harness itself. Self-test reports are marked and
+  say nothing about model quality.
+
