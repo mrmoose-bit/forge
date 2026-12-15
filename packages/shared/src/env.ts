@@ -1,0 +1,116 @@
+import { z } from "zod";
+
+/**
+ * Environment configuration.
+ *
+ * Split into PUBLIC values (safe to ship to the browser, prefixed NEXT_PUBLIC_)
+ * and SERVER values (secrets, never imported by client components).
+ * Every variable is optional at parse time: FORGE must boot and render an
+ * actionable setup screen when configuration is missing, rather than crash
+ * or pretend features work. Use `getConfigStatus()` to report readiness.
+ */
+const optionalString = z
+  .string()
+  .trim()
+  .transform((v) => (v === "" ? undefined : v))
+  .optional();
+
+const optionalUrl = optionalString.pipe(z.url().optional());
+
+export const publicEnvSchema = z.object({
+  NEXT_PUBLIC_SUPABASE_URL: optionalUrl,
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: optionalString,
+  NEXT_PUBLIC_APP_URL: optionalUrl,
+});
+
+export const serverEnvSchema = publicEnvSchema.extend({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
+  SUPABASE_SERVICE_ROLE_KEY: optionalString,
+  GEMINI_API_KEY: optionalString,
+  GROQ_API_KEY: optionalString,
+  OLLAMA_BASE_URL: optionalUrl,
+  FORGE_DEFAULT_PROVIDER: z.enum(["gemini", "groq", "ollama"]).optional(),
+  FORGE_AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(60_000),
+  FORGE_AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+});
+
+export type PublicEnv = z.infer<typeof publicEnvSchema>;
+export type ServerEnv = z.infer<typeof serverEnvSchema>;
+
+export function parseServerEnv(source: Record<string, string | undefined>): ServerEnv {
+  const result = serverEnvSchema.safeParse(source);
+  if (!result.success) {
+    const fields = result.error.issues.map((i) => i.path.join(".")).join(", ");
+    // Names only — never echo values, which may be secrets.
+    throw new Error(`Invalid environment configuration for: ${fields}`);
+  }
+  return result.data;
+}
+
+export function parsePublicEnv(source: Record<string, string | undefined>): PublicEnv {
+  const result = publicEnvSchema.safeParse(source);
+  if (!result.success) {
+    const fields = result.error.issues.map((i) => i.path.join(".")).join(", ");
+    throw new Error(`Invalid public environment configuration for: ${fields}`);
+  }
+  return result.data;
+}
+
+export interface ConfigCheck {
+  id: string;
+  label: string;
+  ready: boolean;
+  required: boolean;
+  /** Environment variable names involved — names only, never values. */
+  variables: string[];
+  help: string;
+}
+
+export interface ConfigStatus {
+  /** True when everything required to run the platform is configured. */
+  platformReady: boolean;
+  /** True when at least one AI provider is configured. */
+  aiReady: boolean;
+  checks: ConfigCheck[];
+}
+
+export function getConfigStatus(env: ServerEnv): ConfigStatus {
+  const supabase = Boolean(env.NEXT_PUBLIC_SUPABASE_URL && env.NEXT_PUBLIC_SUPABASE_ANON_KEY);
+  const checks: ConfigCheck[] = [
+    {
+      id: "supabase",
+      label: "Supabase (database & auth)",
+      ready: supabase,
+      required: true,
+      variables: ["NEXT_PUBLIC_SUPABASE_URL", "NEXT_PUBLIC_SUPABASE_ANON_KEY"],
+      help: "Create a Supabase project (or run `supabase start` locally), apply supabase/migrations, then copy the API URL and anon key into apps/web/.env.local.",
+    },
+    {
+      id: "gemini",
+      label: "Google Gemini",
+      ready: Boolean(env.GEMINI_API_KEY),
+      required: false,
+      variables: ["GEMINI_API_KEY"],
+      help: "Create an API key in Google AI Studio and set GEMINI_API_KEY (server-side only).",
+    },
+    {
+      id: "groq",
+      label: "Groq",
+      ready: Boolean(env.GROQ_API_KEY),
+      required: false,
+      variables: ["GROQ_API_KEY"],
+      help: "Create an API key in the Groq console and set GROQ_API_KEY (server-side only).",
+    },
+    {
+      id: "ollama",
+      label: "Ollama (local models)",
+      ready: Boolean(env.OLLAMA_BASE_URL),
+      required: false,
+      variables: ["OLLAMA_BASE_URL"],
+      help: "Install Ollama, pull a model (e.g. `ollama pull qwen2.5-coder`), and set OLLAMA_BASE_URL=http://127.0.0.1:11434.",
+    },
+  ];
+  const aiReady = checks.some((c) => ["gemini", "groq", "ollama"].includes(c.id) && c.ready);
+  return { platformReady: supabase, aiReady, checks };
+}

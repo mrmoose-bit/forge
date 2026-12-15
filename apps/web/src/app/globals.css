@@ -1,0 +1,45 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+
+  --color-void: #06070a;
+  --color-surface: #0b0d11;
+  --color-raised: #11141a;
+  --color-overlay: #171b23;
+  --color-line: #1d222b;
+  --color-line-strong: #2a313d;
+  --color-fg: #e7e9ee;
+  --color-muted: #8b93a1;
+  --color-faint: #5b6270;
+  --color-ember: #ff6b35;
+  --color-ember-soft: #ff6b3522;
+  --color-signal: #4fd1c5;
+  --color-ok: #3ecf8e;
+  --color-warn: #f5b942;
+  --color-danger: #f0525a;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-void text-fg font-sans antialiased;
+  }
+  ::selection {
+    background: var(--color-ember-soft);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ember);
+    outline-offset: 2px;
+  }
+}
+
+@utility grid-bg {
+  background-image:
+    linear-gradient(to right, #ffffff08 1px, transparent 1px),
+    linear-gradient(to bottom, #ffffff08 1px, transparent 1px);
+  background-size: 32px 32px;
+}

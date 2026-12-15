@@ -1,0 +1,32 @@
+{
+  "name": "forge",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "FORGE — AI engineering studio that turns natural-language instructions into functioning software.",
+  "packageManager": "pnpm@10.28.0",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "pnpm --filter @forge/web dev",
+    "build": "pnpm --filter @forge/web build",
+    "start": "pnpm --filter @forge/web start",
+    "typecheck": "pnpm -r --parallel typecheck",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:db": "bash scripts/test-migrations.sh",
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^22.19.0",
+    "eslint": "^10.0.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "supabase": "^3.6.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^4.0.0"
+  }
+}

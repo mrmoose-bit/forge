@@ -1,0 +1,55 @@
+# Roadmap
+
+Each milestone ends with: tests, typecheck, lint, production build, security
+review, docs update, and an honest status report. A milestone does not start
+while the previous one has unresolved critical failures.
+
+## Smallest working vertical slice (target of M1–M4)
+
+Signed-in user → creates project → selects a configured provider → enters a
+prompt → Architect produces a validated blueprint → Planner produces tasks →
+Builder writes a small React (Vite) app from a fixed, allow-listed template →
+Docker sandbox installs, builds, serves → Studio shows real build logs and a
+live preview iframe → user asks for a change → Conversation + Builder update
+files → rebuild → project reopens later with files, blueprint and history.
+
+Deliberately excluded from the slice: multiple runtimes, BYOK, sharing,
+visual component inspection.
+
+## M0 — Repository & foundation ✔
+- [x] Monorepo, strict TS, ESLint, Vitest
+- [x] Shared errors / envelopes / env / logger
+- [x] Supabase schema + RLS for all 13 tables, tested on Postgres 16 and supabase/postgres 17
+- [x] Auth (email/password), setup screen, project CRUD, Studio shell
+- [x] Health + projects API
+- [ ] Live sign-up → studio flow against a real Supabase Auth service
+      (not reachable from the build environment; verify on first deploy)
+
+## M1 — AI infrastructure
+`ai-core` (interface, capabilities, normalized errors, timeout/retry,
+usage), `ai-providers` (Gemini, Groq, Ollama, mock), registry, router,
+health checks, provider settings UI + preferences, provider API endpoints.
+
+## M2 — Orchestration
+`validation` (blueprint schema), `orchestration` (state machine, task graph,
+Architect + Planner roles, structured-output correction loop),
+`apps/worker` (claim/execute sessions, cancellation), generation API + SSE
+events, rate limiting, Studio prompt box + live session timeline.
+
+## M3 — Web generation
+`generation` (file model, path policy, dependency allow-list),
+`runtime-web` (template + Builder), project file persistence, versions
+(snapshot, compare, restore), file browser in Studio, duplicate copies files.
+
+## M4 — Execution
+`sandbox` (interface, command policy, Docker adapter with limits and no
+egress), build worker, log streaming, preview gateway on a separate origin,
+validation checks, bounded repair loop, CSP.
+
+## M5 — Advanced runtimes
+3D (Three.js / R3F), simulation (deterministic TS engine), data (CSV/JSON,
+Recharts), runtime selection, hybrid projects, runtime-specific validation.
+
+## M6 — Complete product
+Visual component inspection, conversational editing polish, sharing, source
+export, model management (BYOK), end-to-end tests, deployment docs.

@@ -1,0 +1,17 @@
+{
+  "name": "@forge/project-system",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@forge/shared": "workspace:*",
+    "@supabase/supabase-js": "^2.120.1",
+    "zod": "^4.3.5"
+  }
+}
