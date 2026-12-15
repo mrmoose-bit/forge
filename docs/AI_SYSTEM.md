@@ -1,100 +1,208 @@
 # AI System
 
-Status: **design** (implementation begins in Milestone 1).
+Status: **implemented (Milestone 1)**: provider contract, Gemini, Groq and
+Ollama adapters, registry, selection, reliability layer, structured output,
+provider API and settings page. There are no agents or orchestration yet (M2).
 
-## Goals
+## 1. Architecture
 
-* No vendor coupling: orchestration, runtimes and the UI depend on FORGE's
-  own `AIProvider` interface only.
-* Capabilities are explicit. Models differ in structured output, streaming,
-  tool calling, context length and vision; FORGE checks before it relies on one.
-* Failures are normalized into `ForgeError` codes so retry and routing
-  decisions never parse vendor error strings.
-* Keys never leave the server.
+```
+apps/web ── lib/ai.ts ──► AIService (packages/ai-core)
+                            │  resolveSelection()   explicit → user pref → operator default → first configured
+                            │  capability checks    streaming / structured / context window
+                            │  callWithPolicy()     deadline + cancellation + bounded retries
+                            │  streamWithPolicy()   idle deadline, retry only before first chunk
+                            │  generateStructuredWith()  JSON → Zod → bounded corrections
+                            ▼
+                         ProviderRegistry ──► AIProvider (interface)
+                                                ├── GeminiProvider  (@google/genai)      packages/ai-providers
+                                                ├── GroqProvider    (groq-sdk)
+                                                └── OllamaProvider  (HTTP via fetch)
+```
 
-## Interface (packages/ai-core)
+* **`@forge/ai-core`** holds the contract and all provider-neutral behaviour
+  and has no vendor dependencies. `@forge/ai-core/testing` exports a scripted
+  `MockProvider` for tests; production code never registers it.
+* **`@forge/ai-providers`** contains the vendor-specific code and nothing else.
+  Each adapter performs **one** network attempt per call and translates native
+  requests, responses and errors. `createAIService(env)` registers only the
+  configured providers.
+* Callers use `AIService` and never import an adapter.
+
+## 2. The contract
 
 ```ts
 interface AIProvider {
-  id: ProviderId;                         // "gemini" | "groq" | "ollama" | "mock"
-  listModels(signal?): Promise<ModelInfo[]>;
+  id: string;                      // open string: new providers need no core change
+  label: string;
+  features: ProviderFeatures;      // what the ADAPTER implements
+  defaultModel: string | undefined;
   generate(input: GenerateInput): Promise<GenerateResult>;
-  generateStructured<T>(input: StructuredInput<T>): Promise<StructuredResult<T>>;
-  stream(input: GenerateInput): AsyncIterable<StreamChunk>;
+  stream(input: GenerateInput): AsyncIterable<StreamEvent>;   // {type:"text"} … {type:"done", usage}
+  generateStructured<S extends ZodType>(input: StructuredInput<S>): Promise<StructuredResult<output<S>>>;
+  listModels(signal?): Promise<ModelInfo[]>;   // live, with per-model limits where reported
   checkHealth(signal?): Promise<ProviderHealth>;
-}
-
-interface ModelCapabilities {
-  structuredOutput: "native-schema" | "json-mode" | "none";
-  streaming: boolean;
-  toolCalling: boolean;
-  vision: boolean;
-  contextWindow: number;      // tokens
-  maxOutputTokens: number;
 }
 ```
 
-`generateStructured` always validates the result with the caller's Zod schema.
-When the model returns invalid JSON or a schema mismatch, the provider-neutral
-layer re-prompts with the validation issues (bounded, default 2 corrections)
-and finally throws `INVALID_MODEL_OUTPUT`. For models with `structuredOutput:
-"none"`, JSON is requested by instruction and extracted defensively.
+`GenerateInput`: `messages` (system/user/assistant), `model?`, `temperature?`,
+`maxOutputTokens?`, `responseFormat?` (`text` | `json` with optional JSON
+Schema), `signal?`. `GenerateResult`: `text`, `provider`, `model`,
+`finishReason` (`stop`/`length`/`content_filter`/`other`), `usage?`
+(`inputTokens`/`outputTokens`/`totalTokens`, only what the provider reports).
 
-## Adapters (packages/ai-providers)
+## 3. Capabilities
 
-| Provider | Transport | Structured output | Notes |
+Capabilities are reported for what FORGE **actually implements**, intersected
+with what the provider reports for each model. Unknown limits stay
+`undefined`; they are never guessed.
+
+| | Gemini | Groq | Ollama |
 | --- | --- | --- | --- |
-| Gemini | REST `generativelanguage.googleapis.com/v1beta` | `responseMimeType: application/json` + `responseSchema` | Default when configured. Key in `x-goog-api-key` header (never a URL query). |
-| Groq | OpenAI-compatible REST `api.groq.com/openai/v1` | `response_format: json_object` (json_schema where supported) | Strict rate limits on free tier; honour `retry-after`. |
-| Ollama | Local REST `OLLAMA_BASE_URL/api/*` | `format: <json schema>` | Models discovered from `/api/tags`; context window from `/api/show`. |
-| Mock | In-process | Scripted | Deterministic tests; never registered in production. |
+| Text generation | ✔ | ✔ | ✔ |
+| Streaming | ✔ (SSE) | ✔ (SSE) | ✔ (NDJSON) |
+| Structured output | **native-schema**: `responseMimeType: application/json` + `responseJsonSchema` | **json-mode**: `response_format: json_object`, schema in instructions | **native-schema**: `format: <JSON Schema>` (Ollama ≥ 0.5) |
+| Context window / max output | from `models.list` (`inputTokenLimit`/`outputTokenLimit`) | `context_window` / `max_completion_tokens` from `/models` when returned | `*.context_length` from `/api/show` |
+| Usage | prompt / candidates + thoughts / total | prompt / completion / total (stream: `x_groq.usage`) | `prompt_eval_count` / `eval_count` |
+| Health check (no tokens used) | `models.get(defaultModel)` | `models.retrieve(defaultModel)` | `/api/version` + `/api/tags` |
+| Tool calling | ✘ not implemented | ✘ | ✘ (model support is read from `/api/show` but not used) |
+| Vision | ✘ not implemented | ✘ | ✘ |
 
-Each adapter maps native errors to codes:
+In every mode, FORGE validates structured output with Zod before returning it.
 
-| Condition | Code | Retryable |
-| --- | --- | --- |
-| 401/403, missing key | `NOT_CONFIGURED` / `FORBIDDEN` | no |
-| 429 | `RATE_LIMITED` (+`retryAfterMs`) | yes |
-| 5xx, connection refused | `PROVIDER_UNAVAILABLE` | yes |
-| client timeout | `TIMEOUT` | yes |
-| AbortSignal | `CANCELLED` | no |
-| other 4xx | `PROVIDER_ERROR` | no |
+## 4. Choosing a provider and model
 
-## Reliability
+Precedence for each request (`resolveSelection`):
 
-* **Timeouts:** every call has a deadline (`FORGE_AI_REQUEST_TIMEOUT_MS`),
-  combined with the caller's `AbortSignal`.
-* **Retries:** exponential backoff with jitter, only for retryable codes,
-  bounded by `FORGE_AI_MAX_RETRIES`; `retry-after` honoured. Streams are not
-  retried after the first chunk.
-* **Usage tracking:** input/output tokens, latency and outcome per call are
-  recorded on `agent_executions` (structured summary, not raw prompts).
+1. **Explicit**: `selection: { provider, model? }` on the request.
+2. **User preference**: `provider_preferences` row, set at *Studio → AI providers*.
+3. **Operator default**: `FORGE_DEFAULT_PROVIDER`.
+4. **First configured** in the order Gemini → Groq → Ollama (only when nobody chose anything).
 
-## Model selection & routing
+The model comes from the request, else from the user preference (only if it
+names the same provider), else the provider's configured default
+(`GEMINI_MODEL`, `GROQ_MODEL`, `OLLAMA_MODEL`).
 
-Resolution order for a request from agent role `R`:
+**No silent switching.** A level that names a provider is binding. If that
+provider is not configured, the result is `NOT_CONFIGURED`. If it fails at
+runtime, the error is returned to the caller. There is no failure-based
+fallback; if one is ever added it must be opt-in, and it is out of scope for M1.
+Tests in `ai-core/src/service.test.ts` assert that the other providers receive
+zero calls.
 
-1. The user's explicit selection for the session (provider + model).
-2. The user's per-role override in `provider_preferences.role_overrides[R]`.
-3. The user's default provider/model.
-4. `FORGE_DEFAULT_PROVIDER`, else Gemini if configured, else the first
-   configured provider.
+Capability requirements can be attached to a request (`requirements:
+{ streaming, structuredOutput, minContextWindow }`). Unmet or unverifiable
+requirements fail with `UNSUPPORTED` before any tokens are spent.
 
-The router checks the chosen model satisfies the task's requirements (e.g.
-structured output, minimum context window). If an **explicitly selected**
-provider is unavailable or unsuitable, the call fails with an actionable
-error — FORGE never silently switches it. Automatic fallback applies only to
-levels 3–4 and is recorded on the execution record.
+## 5. Errors
 
-If no provider is configured, the UI shows the setup screen instead of a
-prompt box.
+All failures are `ProviderError` (a `ForgeError`), with client-safe `details`
+(`provider`, `model`) and log-only `diagnostics` (upstream status and message,
+attempts). Credentials never appear in either.
 
-## Secrets
+| Situation | Code | HTTP | Retried |
+| --- | --- | --- | --- |
+| Provider not configured / no model set | `NOT_CONFIGURED` | 503 | no |
+| Key rejected (401/403, Gemini 400 `API_KEY_INVALID`, Groq `invalid_api_key`) | `INVALID_CREDENTIALS` | 502 | no |
+| Unknown / decommissioned / not-pulled model | `MODEL_NOT_FOUND` | 400 | no |
+| 429 / quota | `RATE_LIMITED` (+`retryAfterMs` from `Retry-After` or Gemini `RetryInfo`) | 429 | yes, if wait ≤ 20 s |
+| Deadline exceeded, 408/504 | `TIMEOUT` | 504 | yes |
+| 5xx, connection refused/reset, Ollama not running | `PROVIDER_UNAVAILABLE` | 503 | yes (streams: only before the first chunk) |
+| Capability missing or unverifiable | `UNSUPPORTED` | 400 | no |
+| JSON invalid after corrections, or truncated | `INVALID_MODEL_OUTPUT` | 502 | no |
+| Caller aborted | `CANCELLED` | 499 | no |
+| Other 4xx, blocked prompt, malformed response | `PROVIDER_ERROR` | 502 | no |
 
-* Keys live in server-only environment variables (`GEMINI_API_KEY`,
-  `GROQ_API_KEY`). Nothing prefixed `NEXT_PUBLIC_` ever holds a secret.
-* The logger redacts credential-like keys and token-shaped values.
-* Generated applications never receive platform keys (sandbox env is
-  constructed from an allow-list; see SANDBOX_SECURITY.md).
-* Bring-your-own-key (later): encrypted at rest with a KMS/Vault-held key,
-  decrypted only inside the worker, never readable through RLS.
+## 6. Reliability
+
+* **Deadline:** each attempt runs under `FORGE_AI_REQUEST_TIMEOUT_MS`, merged
+  with the caller's `AbortSignal`. The deadline wins even if an adapter
+  ignores its signal. For streams it is an *idle* deadline, reset on each chunk.
+* **Retries:** only `RATE_LIMITED`, `TIMEOUT` and `PROVIDER_UNAVAILABLE`, at
+  most `FORGE_AI_MAX_RETRIES` times, with exponential backoff and jitter.
+  `Retry-After` is honoured; a wait over 20 s fails fast. Credentials,
+  malformed requests, missing models and cancellations are never retried.
+* **SDK retries are disabled** (Gemini `retryOptions.attempts = 1`, Groq
+  `maxRetries = 0`), so retry behaviour is the same for every provider and
+  never multiplies.
+* **Streams:** a failure after text has been delivered is raised as
+  interrupted (`details.interrupted: true`) and is not restarted. Breaking out
+  of a stream closes the connection; cleanup is bounded even if an adapter hangs.
+* **Structured output:** at most 3 corrections (default 1). Truncated output
+  (`finishReason: length`) is not re-prompted. Transport errors are not
+  counted as corrections.
+
+## 7. Configuration and secrets
+
+See [ENVIRONMENT.md](ENVIRONMENT.md). In short:
+
+* Keys are read from server-only environment variables, at runtime. A
+  production build with canary keys was searched: no key appears in the browser
+  bundles or the compiled server output, and the vendor SDKs are not bundled
+  for the browser.
+* `/api/ai/*` responses carry ids, models, features and statuses, never keys.
+* The logger redacts key-like fields and token-shaped strings. `ai.call` log
+  records carry provider, model, operation, outcome, latency, usage and error
+  code, but no prompt content.
+* Users cannot store credentials in M1. `provider_preferences` holds only
+  provider and model names. Bring-your-own-key will need encrypted storage
+  (ADR-007).
+
+### Setting up each provider
+
+**Gemini:** create a key in Google AI Studio and set `GEMINI_API_KEY`.
+Optionally set `GEMINI_MODEL`; the default is Google's rolling alias
+`gemini-flash-latest`. The key is sent in the `x-goog-api-key` header, never
+in a URL.
+
+**Groq:** create a key in the Groq console and set `GROQ_API_KEY`. Optionally
+set `GROQ_MODEL`; the default is `openai/gpt-oss-20b`. Free-tier rate limits
+are low, and FORGE surfaces them as `RATE_LIMITED` with the server's
+`retry-after`.
+
+**Ollama:** install Ollama, run `ollama serve`, pull a model
+(`ollama pull qwen2.5-coder`), then set `OLLAMA_BASE_URL=http://127.0.0.1:11434`
+and `OLLAMA_MODEL=qwen2.5-coder`. There is no built-in default model. Health
+checks explain when the server is unreachable or the model is not pulled.
+
+Then open **Studio → AI providers** and use *Check connection*. It makes a
+real metadata request that consumes no tokens.
+
+## 8. Adding a provider
+
+1. Create `packages/ai-providers/src/<name>.ts` implementing `AIProvider`
+   (extending `BaseProvider` gives you `generateStructured` for free). Do one
+   network attempt per call, honour `input.signal`, and map native errors to
+   `ProviderError` codes (`errorFromHttpStatus` covers the common cases).
+2. Set `features` to what your adapter really implements.
+3. Register it in `createProviders()` behind its configuration, add a
+   descriptor in `describeProviders()`, and add its variables to
+   `@forge/shared/env`.
+4. Add adapter tests with `scriptedFetch` (see `gemini.test.ts`) and a block
+   in `tests/live/providers.live.test.ts`.
+
+No change to `ai-core`, the service or the selection logic is needed. A test
+(`service.test.ts`, "accepts a new provider…") registers a provider written
+directly against the interface to prove it.
+
+## 9. Tests
+
+* `pnpm test`: deterministic. Adapters run their real SDK code against
+  scripted HTTP via an injected `fetch`. No keys or network needed.
+* `pnpm test:live`: **opt-in** smoke tests against real providers, each
+  skipped unless configured. They make small billable requests and are never
+  part of CI.
+
+## 10. Known limitations
+
+* Groq structured output uses JSON mode rather than `json_schema` (which only
+  some Groq models support), so the schema is enforced by validation and
+  correction rather than by decoding.
+* Gemini's newest structured-output field (`responseJsonSchema`) is used
+  through the SDK's default API version. Successful generation against live
+  Gemini, Groq and Ollama has **not** been verified in the build environment
+  (no keys; Groq's and Ollama's hosts are unreachable). Run `pnpm test:live`
+  after configuring keys.
+* The rate limit on health and model endpoints is per process.
+* Default models are configuration, not guarantees: vendors retire models.
+  Health checks report a missing default model as `degraded`.

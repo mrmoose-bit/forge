@@ -28,8 +28,11 @@ export const serverEnvSchema = publicEnvSchema.extend({
   LOG_LEVEL: z.enum(["debug", "info", "warn", "error"]).default("info"),
   SUPABASE_SERVICE_ROLE_KEY: optionalString,
   GEMINI_API_KEY: optionalString,
+  GEMINI_MODEL: optionalString,
   GROQ_API_KEY: optionalString,
+  GROQ_MODEL: optionalString,
   OLLAMA_BASE_URL: optionalUrl,
+  OLLAMA_MODEL: optionalString,
   FORGE_DEFAULT_PROVIDER: z.enum(["gemini", "groq", "ollama"]).optional(),
   FORGE_AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(60_000),
   FORGE_AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
@@ -91,7 +94,7 @@ export function getConfigStatus(env: ServerEnv): ConfigStatus {
       label: "Google Gemini",
       ready: Boolean(env.GEMINI_API_KEY),
       required: false,
-      variables: ["GEMINI_API_KEY"],
+      variables: ["GEMINI_API_KEY", "GEMINI_MODEL"],
       help: "Create an API key in Google AI Studio and set GEMINI_API_KEY (server-side only).",
     },
     {
@@ -99,7 +102,7 @@ export function getConfigStatus(env: ServerEnv): ConfigStatus {
       label: "Groq",
       ready: Boolean(env.GROQ_API_KEY),
       required: false,
-      variables: ["GROQ_API_KEY"],
+      variables: ["GROQ_API_KEY", "GROQ_MODEL"],
       help: "Create an API key in the Groq console and set GROQ_API_KEY (server-side only).",
     },
     {
@@ -107,8 +110,8 @@ export function getConfigStatus(env: ServerEnv): ConfigStatus {
       label: "Ollama (local models)",
       ready: Boolean(env.OLLAMA_BASE_URL),
       required: false,
-      variables: ["OLLAMA_BASE_URL"],
-      help: "Install Ollama, pull a model (e.g. `ollama pull qwen2.5-coder`), and set OLLAMA_BASE_URL=http://127.0.0.1:11434.",
+      variables: ["OLLAMA_BASE_URL", "OLLAMA_MODEL"],
+      help: "Install Ollama, pull a model (e.g. `ollama pull qwen2.5-coder`), then set OLLAMA_BASE_URL=http://127.0.0.1:11434 and OLLAMA_MODEL to the model name.",
     },
   ];
   const aiReady = checks.some((c) => ["gemini", "groq", "ollama"].includes(c.id) && c.ready);

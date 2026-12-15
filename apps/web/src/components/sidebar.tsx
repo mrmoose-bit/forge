@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { FolderKanban, LogOut, Plus, Settings2 } from "lucide-react";
+import { Cpu, FolderKanban, LogOut, Plus, Settings2 } from "lucide-react";
 import type { Project } from "@forge/project-system";
 import { signOut } from "@/app/login/actions";
 import { Logo } from "./logo";
@@ -41,6 +41,12 @@ export function Sidebar({ projects, email }: { projects: Project[]; email: strin
       </nav>
 
       <div className="space-y-1 border-t border-line p-2">
+        <Link
+          href="/studio/settings"
+          className="flex h-8 items-center gap-2 rounded-md px-2 text-xs text-muted hover:bg-raised hover:text-fg"
+        >
+          <Cpu className="size-3.5" /> AI providers
+        </Link>
         <Link
           href="/setup"
           className="flex h-8 items-center gap-2 rounded-md px-2 text-xs text-muted hover:bg-raised hover:text-fg"

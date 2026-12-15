@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "version": "0.1.0",
-  "description": "FORGE — AI engineering studio that turns natural-language instructions into functioning software.",
+  "description": "FORGE \u2014 AI engineering studio that turns natural-language instructions into functioning software.",
   "packageManager": "pnpm@10.28.0",
   "engines": {
     "node": ">=22"
@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:db": "bash scripts/test-migrations.sh",
-    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build"
+    "check": "pnpm typecheck && pnpm lint && pnpm test && pnpm build",
+    "test:live": "vitest run --config vitest.live.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -27,6 +28,9 @@
     "supabase": "^3.6.0",
     "typescript": "~5.9.3",
     "typescript-eslint": "^8.76.0",
-    "vitest": "^4.0.0"
+    "vitest": "^4.0.0",
+    "@forge/ai-providers": "workspace:*",
+    "@forge/shared": "workspace:*",
+    "zod": "^4.3.5"
   }
 }

@@ -62,3 +62,39 @@ a fixed template; Next.js output follows once the pipeline is proven.
 **Why.** Faster, smaller sandbox installs and builds, a static build artifact
 that is simple to preview, and fewer moving parts while the
 generate → build → repair loop is being made reliable.
+
+## ADR-011 — Adapters make one attempt; ai-core owns reliability
+**Decision.** Vendor SDK retries are disabled (Gemini `retryOptions.attempts=1`,
+Groq `maxRetries=0`). Deadlines, cancellation and retries live in
+`ai-core/reliability.ts` and apply equally to every provider.
+**Why.** Gemini's SDK retries 5 times by default; stacked retries multiply
+latency and cost, and behaviour would differ per vendor.
+
+## ADR-012 — Official SDKs for Gemini and Groq, fetch for Ollama
+**Decision.** `@google/genai` and `groq-sdk`, both with injected `fetch` in
+tests. Ollama uses its small HTTP API directly.
+**Why.** The official SDKs track vendor API changes. Ollama's API is four
+endpoints, so an SDK adds no value. Injecting `fetch` lets tests exercise the
+real SDK code paths without network access.
+
+## ADR-013 — Structured output is always validated by FORGE
+**Decision.** Gemini and Ollama receive the JSON Schema natively. Groq uses
+JSON mode with the schema in instructions, because `json_schema` is
+model-dependent there. In all cases, output is parsed and validated with Zod
+and re-prompted with concrete issues at most 3 times.
+**Why.** No provider's guarantee is relied on for correctness.
+
+## ADR-014 — Selection is binding; no failure-based fallback
+**Decision.** Explicit choice, then user preference, then operator default.
+Any level that names a provider is binding, and an unconfigured or failing
+provider yields an error. Only when nobody chose does FORGE pick the first
+configured provider.
+**Why.** Users must know which provider processed their data and what it
+costs. Fallback may come later as an explicit opt-in.
+
+## ADR-015 — Open provider ids, closed built-in list
+**Decision.** `ProviderId` is a string in `ai-core`. The built-in set
+(`gemini`, `groq`, `ollama`) is listed only in `ai-providers` and in the
+`provider_preferences` CHECK constraint.
+**Why.** New adapters need no core change; the database still rejects unknown
+ids for saved preferences.

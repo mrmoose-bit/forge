@@ -58,9 +58,9 @@ apps/
 packages/
   shared/                 errors, API envelope, env, logger, domain enums [M0 ✔]
   project-system/         project domain, repository contract + adapters  [M0 ✔]
-  ai-core/                provider interface, capabilities, router,
-                          retries/timeouts, usage tracking                [M1]
-  ai-providers/           Gemini, Groq, Ollama, mock adapters             [M1]
+  ai-core/                provider contract, capabilities, selection,
+                          deadlines/retries, structured output, mock      [M1 ✔]
+  ai-providers/           Gemini, Groq, Ollama adapters + factory         [M1 ✔]
   validation/             blueprint + structured-output schemas (Zod)     [M2]
   orchestration/          session state machine, task graph, agent roles  [M2]
   generation/             runtime interface, file model, path policy      [M3]
@@ -131,7 +131,12 @@ conversation history.
 | AuthZ | RLS on every table + explicit `owner_id` filters in repositories (defense in depth). |
 | Secrets | Server-only env; lint rule blocks importing server config in components. |
 
-## 5. What exists today (Milestone 0)
+## 5. What exists today
+
+Milestone 1: the provider-independent AI layer (see [AI_SYSTEM.md](AI_SYSTEM.md)),
+provider endpoints under `/api/ai/*`, and the Studio "AI providers" page.
+
+Milestone 0:
 
 * pnpm monorepo, strict TypeScript, ESLint, Vitest.
 * `@forge/shared`: errors, envelopes, env/config status, redacting logger, domain enums.

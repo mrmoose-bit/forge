@@ -50,10 +50,22 @@ Firecracker microVMs or gVisor) behind the same `SandboxProvider` interface.
   restrictive permissions policy; `X-Powered-By` disabled.
 * Destructive actions require confirmation verified server-side.
 * Generic authentication failure messages (no account enumeration).
+* (M1) Provider keys are server-only and read at runtime. A canary build
+  showed no key in browser bundles or compiled server output. Vendor SDKs are
+  server-external, and AI endpoints require sign-in.
+* (M1) Provider errors expose only code, message, provider and model to
+  clients. Upstream messages go to diagnostics/logs only, and logs carry no
+  prompt content.
+* (M1) Health and model-list endpoints, which spend the platform's key, are
+  rate limited per user.
 
 ## Known gaps (tracked in ROADMAP.md)
 
-* No API rate limiting yet (planned with the generation endpoints, M2).
+* Rate limiting is per process and covers only the provider health/model
+  endpoints. A distributed limiter arrives with the generation endpoints (M2).
+* Provider diagnostics (upstream error bodies) are logged. They contain no
+  keys, but do contain vendor error text. Review before shipping logs to
+  third parties.
 * No CSP yet (to be added once preview origins are defined, M4).
 * Supabase email confirmation is disabled in local config for development;
   enable it for any shared deployment.

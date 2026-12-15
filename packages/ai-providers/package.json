@@ -1,0 +1,15 @@
+{
+  "name": "@forge/ai-providers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": { "typecheck": "tsc -p tsconfig.json" },
+  "dependencies": {
+    "@forge/ai-core": "workspace:*",
+    "@forge/shared": "workspace:*",
+    "@google/genai": "^3.9.0",
+    "groq-sdk": "^1.6.0",
+    "zod": "^4.3.5"
+  }
+}

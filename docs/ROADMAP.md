@@ -25,10 +25,14 @@ visual component inspection.
 - [ ] Live sign-up → studio flow against a real Supabase Auth service
       (not reachable from the build environment; verify on first deploy)
 
-## M1 — AI infrastructure
-`ai-core` (interface, capabilities, normalized errors, timeout/retry,
-usage), `ai-providers` (Gemini, Groq, Ollama, mock), registry, router,
-health checks, provider settings UI + preferences, provider API endpoints.
+## M1 — AI infrastructure ✔
+- [x] `ai-core`: contract, capabilities, normalized errors, deadlines, cancellation, bounded retries, stream policy, Zod structured output with bounded corrections, registry, selection without silent switching, `AIService`, scripted mock
+- [x] `ai-providers`: Gemini (`@google/genai`), Groq (`groq-sdk`), Ollama (HTTP), factory
+- [x] Provider API (list, health, models, preferences) and Studio → AI providers page
+- [x] Deterministic tests; opt-in live smoke tests (`pnpm test:live`)
+- [x] Gemini error mapping verified against the live API (invalid key)
+- [ ] Successful live generation on each provider (needs keys / a running Ollama; run `pnpm test:live`)
+- Deferred: automatic fallback (opt-in, later), tool calling, vision, BYOK, task-based routing
 
 ## M2 — Orchestration
 `validation` (blueprint schema), `orchestration` (state machine, task graph,
