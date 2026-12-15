@@ -20,20 +20,30 @@ export function apiRoute<C>(handler: Handler<C>) {
       log.info("request.ok", { durationMs: Date.now() - started });
       return NextResponse.json(apiSuccess(data, requestId), { headers: { "x-request-id": requestId } });
     } catch (raw) {
-      const error =
-        raw instanceof ZodError
-          ? new ForgeError("VALIDATION_FAILED", "Request validation failed.", {
-              details: { issues: raw.issues.map((i) => ({ path: i.path.join("."), message: i.message })) },
-            })
-          : toForgeError(raw);
+      const error = normalizeError(raw);
       const level = error.httpStatus >= 500 ? "error" : "warn";
       log[level]("request.failed", { durationMs: Date.now() - started, code: error.code, cause: error.cause });
-      return NextResponse.json(apiFailure(error, requestId), {
-        status: error.httpStatus,
-        headers: { "x-request-id": requestId },
-      });
+      return errorResponse(error, requestId);
     }
   };
+}
+
+/** JSON error envelope (also used by streaming routes before the stream starts). */
+export function errorResponse(error: ForgeError, requestId: string): NextResponse {
+  const headers: Record<string, string> = { "x-request-id": requestId };
+  if (error.code === "RATE_LIMITED" && error.retryAfterMs !== undefined) {
+    headers["retry-after"] = String(Math.max(1, Math.ceil(error.retryAfterMs / 1000)));
+  }
+  return NextResponse.json(apiFailure(error, requestId), { status: error.httpStatus, headers });
+}
+
+/** Normalize anything thrown by a handler into a ForgeError. */
+export function normalizeError(raw: unknown): ForgeError {
+  return raw instanceof ZodError
+    ? new ForgeError("VALIDATION_FAILED", "Request validation failed.", {
+        details: { issues: raw.issues.map((i) => ({ path: i.path.join("."), message: i.message })) },
+      })
+    : toForgeError(raw);
 }
 
 export async function readJson(req: NextRequest): Promise<unknown> {

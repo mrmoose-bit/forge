@@ -19,6 +19,10 @@ never executes in the platform process.
 **Decision.** `generation_sessions` rows are the queue; workers claim with
 `SELECT … FOR UPDATE SKIP LOCKED`.
 **Why.** One less infrastructure dependency; state and queue cannot diverge.
+**M2 update.** Implemented with leases rather than long-held row locks: a
+claim commits immediately (lease token, expiry), and heartbeats extend it. A
+crashed worker therefore holds no DB connection or lock, and recovery is a
+plain query (ADR-016). No Redis.
 **Revisit when** throughput requires a dedicated queue.
 
 ## ADR-004 — Pipeline records are system-authored
@@ -98,3 +102,74 @@ costs. Fallback may come later as an explicit opt-in.
 `provider_preferences` CHECK constraint.
 **Why.** New adapters need no core change; the database still rejects unknown
 ids for saved preferences.
+
+## ADR-016 — Leases with fencing tokens for session ownership
+**Decision.** Claiming a session sets a random `lease_token`, `locked_by` and
+`lease_expires_at`. Every worker write (transitions, events, artifacts) is
+conditioned on `id = $1 and lease_token = $2`. Heartbeats extend the lease and
+report cancellation. Expired leases are requeued by any worker's recovery
+sweep, bounded by `max_attempts`.
+**Why.** `SKIP LOCKED` alone prevents double *claims* but not a paused worker
+(GC, network partition) waking up and writing after its session was
+recovered. The token makes such writes fail (`LeaseLostError`) instead of
+corrupting state. Tested: concurrent claims (24 sessions / 10 workers), stale
+writes, crash recovery, attempt exhaustion.
+**Trade-off.** Cancellation and crash detection are bounded by the heartbeat
+(default 5s) and lease (60s), not instant.
+
+## ADR-017 — The session state machine is enforced in the database
+**Decision.** Transitions are validated by a trigger whose table mirrors
+`SESSION_TRANSITIONS` in TypeScript. An integration test compares every pair.
+`READY` additionally requires `blueprint_id` and `plan_id` (CHECK).
+**Why.** RLS already stops users, but the worker connects with a role that
+bypasses RLS. The trigger protects against worker bugs too, and terminal
+states cannot be reopened by anyone.
+**Cost.** The table exists twice; the parity test is the guard.
+
+## ADR-018 — Progress events are persisted rows, delivered by polling SSE
+**Decision.** Events live in `generation_events` with a gapless per-session
+`seq`. State events come from triggers, in the same transaction as the
+change. The SSE endpoint polls rows and resumes from `Last-Event-ID`. There
+are no WebSockets and no in-process pub/sub.
+**Why.** Works on serverless (no shared memory between instances), is
+lossless across reconnects, and the history doubles as the audit trail. The
+UI can therefore only show what really happened.
+**Trade-off.** ~1s latency and periodic DB reads per open stream. Streams
+close after 120s to bound function duration. Supabase Realtime or
+`LISTEN/NOTIFY` could replace polling later without changing the event model.
+
+## ADR-019 — Shared, fail-closed rate limiting in Postgres
+**Decision.** Fixed-window counters in `rate_limit_buckets`, consumed with
+one atomic upsert. The web calls `consume_rate_limit` (keyed on `auth.uid()`
+from the JWT, never on a client-supplied id). The worker calls a service-only
+variant for the AI-call budget. If the limiter errors, requests are rejected.
+**Why.** The previous in-memory limiter was per instance and therefore not a
+limit on serverless. Postgres is already a dependency. Verified: 60 concurrent
+consumes with limit 10 allow exactly 10.
+**Limitations.** A fixed window allows up to 2× the limit across a window
+boundary. Each check costs one DB round trip. Old buckets are not yet pruned
+(rows are tiny; a periodic delete is planned).
+
+## ADR-020 — Blueprints: model-written draft, system-written metadata
+**Decision.** Models produce a `BlueprintDraft`. The orchestrator adds
+`metadata` (schema version, original request, generator, session id,
+timestamp) and validates the whole structurally and semantically. Plans
+are built the same way: `buildPlan` computes order, groups and statuses from
+the validated graph rather than trusting the model.
+**Why.** Facts the system knows are never delegated to a model, and nothing
+the model writes is executable or trusted unvalidated.
+
+## ADR-021 — Optional human approval between blueprint and plan
+**Decision.** `reviewBlueprint: true` pauses at `WAITING_FOR_APPROVAL`. The
+worker releases the session, and `approve_generation_blueprint` (owner only)
+makes it claimable again, resuming at `PLANNING` from the persisted blueprint.
+**Why.** No worker capacity is held while a person reviews, and the resumed run
+uses exactly the blueprint the user saw.
+
+## ADR-022 — Provider selection is resolved and stored at request time
+**Decision.** `POST /generations` resolves `{provider, model}` (explicit →
+preference → operator default) and stores it on the session. The worker passes
+it to every role call as a binding selection.
+**Why.** A later change to preferences or server defaults cannot silently
+change the model of an in-flight or retried session (ADR-014). Configuration
+errors surface at submit time instead of in the background.

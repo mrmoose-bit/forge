@@ -58,11 +58,32 @@ Firecracker microVMs or gVisor) behind the same `SandboxProvider` interface.
   prompt content.
 * (M1) Health and model-list endpoints, which spend the platform's key, are
   rate limited per user.
+* (M2) The user's request is passed to models as delimited, untrusted data.
+  Model output is only ever *validated data* (blueprint, plan); nothing it
+  produces is executed, rendered as HTML or used as a path.
+* (M2) Users can only insert `QUEUED` sessions. A trigger resets every
+  system-managed column, and another rejects invalid state transitions for
+  every role. `READY` requires a stored blueprint and plan.
+* (M2) The worker's DB role bypasses RLS, so it re-checks project ownership at
+  claim time and fences every write with its lease token. Ownership lookups in
+  the web API filter by the authenticated user (never a client-supplied id),
+  and foreign ids return `404`.
+* (M2) Events are bounded (message ≤ 500 chars, data ≤ 16 KB), pass the
+  logger's secret redaction, and contain no prompts or model output. The
+  full-stack E2E scanned web/worker logs and bundles: no keys, DB
+  credentials, passwords or prompt text.
+* (M2) Rate limiting is per user, shared across instances (Postgres), and
+  fails closed. Model calls are budgeted per user before they are made.
 
 ## Known gaps (tracked in ROADMAP.md)
 
-* Rate limiting is per process and covers only the provider health/model
-  endpoints. A distributed limiter arrives with the generation endpoints (M2).
+* Rate limits use fixed windows (bursts of up to 2× at a boundary), and old
+  buckets/events are not yet pruned.
+* `DATABASE_URL` for the worker is a powerful credential (bypasses RLS). Use a
+  dedicated role in production and keep it on the worker host.
+* Prompt injection cannot be prevented, only contained: a malicious prompt can
+  steer the content of its own blueprint, but that output is validated,
+  scoped to the user's own project and never executed in M2.
 * Provider diagnostics (upstream error bodies) are logged. They contain no
   keys, but do contain vendor error text. Review before shipping logs to
   third parties.

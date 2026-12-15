@@ -34,11 +34,18 @@ visual component inspection.
 - [ ] Successful live generation on each provider (needs keys / a running Ollama; run `pnpm test:live`)
 - Deferred: automatic fallback (opt-in, later), tool calling, vision, BYOK, task-based routing
 
-## M2 — Orchestration
-`validation` (blueprint schema), `orchestration` (state machine, task graph,
-Architect + Planner roles, structured-output correction loop),
-`apps/worker` (claim/execute sessions, cancellation), generation API + SSE
-events, rate limiting, Studio prompt box + live session timeline.
+## M2 — Orchestration ✔
+- [x] `validation`: versioned blueprint schema (identity, architecture, interface, functional, runtime config for web/3d/simulation/data/hybrid), semantic checks, migration hook; analysis and plan schemas; task-graph validation (cycles with path, unknown/duplicate deps, levels)
+- [x] `orchestration`: orchestrator over ports, Architect (analysis + blueprint) and Planner roles via `AIService` with binding selection and bounded corrections, error mapping, `TaskGraphState` (status, retry metadata, failure propagation; not executed)
+- [x] State machine in TS **and** a DB trigger (parity-tested), READY requires blueprint + plan
+- [x] `apps/worker`: Postgres queue (`SKIP LOCKED`), leases + fencing tokens, heartbeats, cancellation, timeouts, graceful shutdown, crash recovery with bounded attempts
+- [x] Persisted progress events (gapless seq, bounded, sanitized) + SSE with resume
+- [x] DB-backed per-user rate limiting (generation, reads, actions, provider checks, AI calls), fail-closed
+- [x] Generation API (start, list, get, blueprint, plan, tasks, events, stream, cancel, approve) with ownership checks
+- [x] Studio: prompt + provider selection, stage list, blueprint and plan views, event timeline, cancel/approve
+- [x] Integration suite on Postgres 16 and `supabase/postgres` 17; full-stack E2E (GoTrue + PostgREST + worker + `next start`) with a simulated model endpoint
+- [ ] A real model producing a blueprint/plan that passes validation (needs a provider key or running Ollama). Prompts have only been exercised against fixtures.
+- Deferred: event/bucket retention jobs, Realtime instead of polling, plan editing, per-role model overrides at run time
 
 ## M3 — Web generation
 `generation` (file model, path policy, dependency allow-list),

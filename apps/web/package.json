@@ -22,7 +22,8 @@
     "server-only": "^0.0.1",
     "zod": "^4.3.5",
     "@forge/ai-core": "workspace:*",
-    "@forge/ai-providers": "workspace:*"
+    "@forge/ai-providers": "workspace:*",
+    "@forge/validation": "workspace:*"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",

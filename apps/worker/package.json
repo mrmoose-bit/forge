@@ -1,0 +1,23 @@
+{
+  "name": "@forge/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=.env src/main.ts",
+    "start": "tsx --env-file-if-exists=.env src/main.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@forge/ai-core": "workspace:*",
+    "@forge/ai-providers": "workspace:*",
+    "@forge/orchestration": "workspace:*",
+    "@forge/shared": "workspace:*",
+    "@forge/validation": "workspace:*",
+    "pg": "^8.23.1",
+    "tsx": "^4.23.16"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.23.1"
+  }
+}

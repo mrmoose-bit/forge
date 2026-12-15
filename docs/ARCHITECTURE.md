@@ -43,7 +43,8 @@ Two processes, one database:
   inside a request and never executes generated code.
 * **`apps/worker`** owns everything long-running: orchestration, provider
   calls, file generation, sandbox control, build/test/repair. It writes
-  pipeline records with the service role, after re-checking ownership.
+  pipeline records over a direct Postgres connection, after re-checking
+  ownership, with every write fenced by its lease token (ADR-016).
 
 Vercel serverless functions are unsuitable for long AI loops and arbitrary
 code execution (time limits, no isolation guarantees), which is why the worker
@@ -54,15 +55,18 @@ and the sandbox provider are separate deployables.
 ```
 apps/
   web/                    Next.js platform (Studio UI, API, auth)        [M0 ✔]
-  worker/                 background orchestration + sandbox worker      [M2/M4]
+  worker/                 DB-queue worker: claims, leases, recovery,
+                          runs the orchestrator                          [M2 ✔]
 packages/
   shared/                 errors, API envelope, env, logger, domain enums [M0 ✔]
   project-system/         project domain, repository contract + adapters  [M0 ✔]
   ai-core/                provider contract, capabilities, selection,
                           deadlines/retries, structured output, mock      [M1 ✔]
   ai-providers/           Gemini, Groq, Ollama adapters + factory         [M1 ✔]
-  validation/             blueprint + structured-output schemas (Zod)     [M2]
-  orchestration/          session state machine, task graph, agent roles  [M2]
+  validation/             blueprint, analysis, plan schemas; task-graph
+                          validation (Zod, versioned, migratable)         [M2 ✔]
+  orchestration/          orchestrator, Architect + Planner roles, ports,
+                          task-graph state, test fixtures                  [M2 ✔]
   generation/             runtime interface, file model, path policy      [M3]
   runtime-web/            React/Next app generation                       [M3]
   sandbox/                SandboxProvider interface, Docker adapter,
@@ -70,6 +74,7 @@ packages/
   runtime-3d/ runtime-simulation/ runtime-data/                           [M5]
 supabase/migrations/      SQL schema + RLS                                [M0 ✔]
 tests/db/                 migration + RLS assertion suite                 [M0 ✔]
+apps/*/src/*.int.test.ts  DB integration suite (run by pnpm test:db)      [M2 ✔]
 docs/                     this documentation
 ```
 
@@ -83,31 +88,40 @@ graph simple until there is a reason to pre-compile.
 ```
 shared  ◄── everything
 ai-core ◄── ai-providers, orchestration          (ai-core knows no vendor)
-validation ◄── orchestration, generation
-project-system ◄── web, worker
+validation ◄── orchestration, web (read-side re-validation), worker
+project-system ◄── web
 sandbox ◄── worker only                          (web never imports sandbox)
-orchestration ◄── worker only
+orchestration ◄── worker only                    (web never runs the pipeline)
 ```
 
 Business logic depends on `ai-core` interfaces, never on a vendor adapter.
+The orchestrator depends on ports (`SessionStore`, `EventPublisher`,
+`AIBudget`), so it has no database code. The worker supplies Postgres
+implementations, and tests supply in-memory ones.
 Adapters are wired in exactly one place (a provider registry built from
 server configuration).
 
 ## 3. Core flows
 
-### 3.1 Generation (target, M2–M4)
+### 3.1 Generation (M2 implemented up to a validated plan; M3–M4 extend it)
 
-1. User submits a prompt → `POST /api/projects/:id/generations`.
-2. Web validates input + ownership, inserts `generation_sessions` (state
-   `QUEUED`; RLS only allows users to create QUEUED rows).
-3. Worker claims the session (`FOR UPDATE SKIP LOCKED`), transitions through
-   `ANALYZING → PLANNING → GENERATING → BUILDING → TESTING → READY|FAILED`,
-   writing tasks, agent executions and build logs as it goes.
-4. The Studio subscribes to session events (SSE backed by DB rows) — progress
-   is only ever derived from persisted, real state transitions.
-5. Cancellation: user calls `request_generation_cancel()`; the worker observes
-   the flag between steps and aborts in-flight provider calls and sandbox
-   commands via `AbortSignal`.
+1. User submits a prompt → `POST /api/projects/:id/generations` (rate limited).
+2. Web validates input and ownership, resolves the binding provider/model,
+   and inserts a `QUEUED` session (RLS allows only that; a trigger resets
+   system columns; at most one active session per project).
+3. A worker claims it (`FOR UPDATE SKIP LOCKED`, lease + fencing token) and
+   runs the orchestrator:
+   `ANALYZING → ARCHITECTING → VALIDATING_BLUEPRINT → [WAITING_FOR_APPROVAL] →
+   PLANNING → VALIDATING_PLAN → READY`, or `FAILED` / `CANCELLED`. The
+   database rejects any other transition.
+4. Progress events are persisted rows. The Studio reads them through an SSE
+   endpoint that polls the table and resumes by sequence number, so the UI
+   reflects persisted state only.
+5. Cancellation: `request_generation_cancel()` sets a flag. The worker's
+   heartbeat sees it and aborts the in-flight provider call via
+   `AbortSignal`. Sessions no worker holds are cancelled immediately.
+6. Crashes: an expired lease is requeued by any worker (bounded attempts).
+   Graceful shutdown requeues immediately.
 
 See [GENERATION_PIPELINE.md](GENERATION_PIPELINE.md).
 
@@ -132,6 +146,13 @@ conversation history.
 | Secrets | Server-only env; lint rule blocks importing server config in components. |
 
 ## 5. What exists today
+
+Milestone 2: the orchestration engine. This covers request analysis, a
+versioned blueprint schema, plan and task-graph validation, the Architect and
+Planner roles, the DB-backed worker queue with leases and recovery, persisted
+progress events with SSE, shared rate limiting, the generation API, and Studio
+panels for stages, blueprint, plan and events. Generation stops at a
+validated plan; no code is generated or executed (M3/M4).
 
 Milestone 1: the provider-independent AI layer (see [AI_SYSTEM.md](AI_SYSTEM.md)),
 provider endpoints under `/api/ai/*`, and the Studio "AI providers" page.

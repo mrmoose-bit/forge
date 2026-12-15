@@ -57,6 +57,18 @@ describe("logger redaction", () => {
     expect(out.ok).toBe("fine");
   });
 
+  it("redacts token-named keys but keeps token usage counters", () => {
+    const out = redact({
+      token: "t1",
+      accessToken: "t2",
+      refresh_token: "t3",
+      lease_token: "t4",
+      usage: { inputTokens: 12, outputTokens: 34, totalTokens: 46 },
+    }) as Record<string, unknown>;
+    expect(out).toMatchObject({ token: "[REDACTED]", accessToken: "[REDACTED]", refresh_token: "[REDACTED]", lease_token: "[REDACTED]" });
+    expect(out.usage).toEqual({ inputTokens: 12, outputTokens: 34, totalTokens: 46 });
+  });
+
   it("emits one JSON line per record at or above the level", () => {
     const lines: string[] = [];
     const log = createLogger({ level: "info", sink: (l) => lines.push(l) }).child({ requestId: "r1" });

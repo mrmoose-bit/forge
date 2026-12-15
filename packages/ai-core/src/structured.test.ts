@@ -21,6 +21,26 @@ describe("extractJson", () => {
   });
 });
 
+describe("toJsonSchema", () => {
+  it("emits anyOf instead of oneOf for discriminated unions, and keeps refinements out of the schema", () => {
+    const Shape = z
+      .object({
+        shape: z.discriminatedUnion("kind", [
+          z.object({ kind: z.literal("circle"), r: z.number() }),
+          z.object({ kind: z.literal("square"), side: z.number() }),
+        ]),
+      })
+      .refine(() => true);
+    const json = JSON.stringify(toJsonSchema(Shape));
+    expect(json).not.toContain("oneOf");
+    expect(json).toContain("anyOf");
+  });
+
+  it("returns undefined for unrepresentable schemas", () => {
+    expect(toJsonSchema(z.string().transform((s) => s.length))).toBeUndefined();
+  });
+});
+
 describe("generateStructuredWith", () => {
   it("returns validated data and passes the JSON schema to the provider", async () => {
     const mock = new MockProvider({ steps: [{ kind: "text", text: '{"title":"t","steps":["a"]}', usage: { inputTokens: 5, outputTokens: 3 } }] });

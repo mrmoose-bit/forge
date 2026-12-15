@@ -12,6 +12,8 @@
     "dev": "pnpm --filter @forge/web dev",
     "build": "pnpm --filter @forge/web build",
     "start": "pnpm --filter @forge/web start",
+    "worker": "pnpm --filter @forge/worker start",
+    "worker:dev": "pnpm --filter @forge/worker dev",
     "typecheck": "pnpm -r --parallel typecheck",
     "lint": "eslint .",
     "test": "vitest run",

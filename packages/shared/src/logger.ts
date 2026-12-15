@@ -10,7 +10,9 @@ export type LogLevel = "debug" | "info" | "warn" | "error";
 
 const LEVEL_ORDER: Record<LogLevel, number> = { debug: 10, info: 20, warn: 30, error: 40 };
 
-const SENSITIVE_KEY = /(api[-_]?key|secret|token|password|authorization|cookie|credential|service[-_]?role)/i;
+// "token" only as a whole word or suffix (accessToken, refresh_token), so
+// usage counters such as inputTokens / outputTokens stay visible.
+const SENSITIVE_KEY = /(api[-_]?key|secret|password|authorization|cookie|credential|service[-_]?role|token$|^token|[-_]token\b)/i;
 const SENSITIVE_VALUE = [
   /\bBearer\s+[A-Za-z0-9._~+/=-]{8,}/g,
   /\bAIza[0-9A-Za-z_-]{20,}/g, // Google API keys

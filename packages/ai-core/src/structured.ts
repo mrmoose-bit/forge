@@ -14,15 +14,28 @@ import type {
 
 const MAX_CORRECTIONS = 3;
 
-/** Convert a Zod schema to JSON Schema; undefined if the schema is not representable. */
+/**
+ * Convert a Zod schema to JSON Schema; undefined if the schema is not
+ * representable. `oneOf` (emitted for discriminated unions) is rewritten to
+ * `anyOf`, which more providers' constrained decoders accept; the exact
+ * union is still enforced afterwards by Zod.
+ */
 export function toJsonSchema(schema: z.ZodType): JsonSchema | undefined {
   try {
     const json = z.toJSONSchema(schema, { unrepresentable: "throw" }) as JsonSchema;
     delete json.$schema;
-    return json;
+    return oneOfToAnyOf(json) as JsonSchema;
   } catch {
     return undefined;
   }
+}
+
+function oneOfToAnyOf(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(oneOfToAnyOf);
+  if (typeof value !== "object" || value === null) return value;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(value)) out[key === "oneOf" ? "anyOf" : key] = oneOfToAnyOf(child);
+  return out;
 }
 
 /**

@@ -2,7 +2,10 @@
 
 Status: **implemented (Milestone 1)**: provider contract, Gemini, Groq and
 Ollama adapters, registry, selection, reliability layer, structured output,
-provider API and settings page. There are no agents or orchestration yet (M2).
+provider API and settings page. Since M2 the orchestrator
+([GENERATION_PIPELINE.md](GENERATION_PIPELINE.md)) is the main consumer: it
+calls `generateStructured` with the session's stored selection, so the
+no-silent-switching rule also holds for background work.
 
 ## 1. Architecture
 

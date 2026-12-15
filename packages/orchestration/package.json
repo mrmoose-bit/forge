@@ -1,0 +1,19 @@
+{
+  "name": "@forge/orchestration",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@forge/ai-core": "workspace:*",
+    "@forge/shared": "workspace:*",
+    "@forge/validation": "workspace:*",
+    "zod": "^4.3.5"
+  }
+}

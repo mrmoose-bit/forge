@@ -11,7 +11,7 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   // Workspace packages ship TypeScript source.
-  transpilePackages: ["@forge/shared", "@forge/project-system", "@forge/ai-core", "@forge/ai-providers"],
+  transpilePackages: ["@forge/shared", "@forge/project-system", "@forge/ai-core", "@forge/ai-providers", "@forge/validation"],
   // Vendor SDKs run only on the server; keep them out of the bundler.
   serverExternalPackages: ["@google/genai", "groq-sdk"],
   async headers() {

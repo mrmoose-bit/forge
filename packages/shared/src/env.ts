@@ -36,7 +36,43 @@ export const serverEnvSchema = publicEnvSchema.extend({
   FORGE_DEFAULT_PROVIDER: z.enum(["gemini", "groq", "ollama"]).optional(),
   FORGE_AI_REQUEST_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(60_000),
   FORGE_AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  // Shared (database-backed) rate limits, per user.
+  FORGE_RATE_LIMIT_GENERATIONS_PER_HOUR: z.coerce.number().int().min(1).max(10_000).default(20),
+  FORGE_RATE_LIMIT_AI_CALLS_PER_HOUR: z.coerce.number().int().min(1).max(100_000).default(200),
+  FORGE_RATE_LIMIT_PROVIDER_CHECKS_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(20),
+  FORGE_RATE_LIMIT_SESSION_ACTIONS_PER_MINUTE: z.coerce.number().int().min(1).max(10_000).default(30),
+  FORGE_RATE_LIMIT_READS_PER_MINUTE: z.coerce.number().int().min(1).max(100_000).default(600),
 });
+
+/**
+ * Worker-only configuration (apps/worker). DATABASE_URL is a direct Postgres
+ * connection (Supabase: the "postgres" connection string); it is a secret
+ * and is never used by the web app.
+ */
+export const workerEnvSchema = serverEnvSchema.extend({
+  DATABASE_URL: z.string().trim().min(1, "DATABASE_URL is required for the worker."),
+  FORGE_WORKER_ID: optionalString,
+  FORGE_WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(2),
+  FORGE_WORKER_POLL_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(1000),
+  FORGE_WORKER_LEASE_SECONDS: z.coerce.number().int().min(10).max(600).default(60),
+  FORGE_WORKER_HEARTBEAT_MS: z.coerce.number().int().min(500).max(60_000).default(5000),
+  FORGE_SESSION_TIMEOUT_MS: z.coerce.number().int().min(10_000).max(3_600_000).default(900_000),
+  FORGE_AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(1024).max(65_536).default(16_384),
+});
+export type WorkerEnv = z.infer<typeof workerEnvSchema>;
+
+export function parseWorkerEnv(source: Record<string, string | undefined>): WorkerEnv {
+  const result = workerEnvSchema.safeParse(source);
+  if (!result.success) {
+    const fields = [...new Set(result.error.issues.map((i) => i.path.join(".")))].join(", ");
+    throw new Error(`Invalid worker configuration for: ${fields}`);
+  }
+  const env = result.data;
+  if (env.FORGE_WORKER_HEARTBEAT_MS * 3 > env.FORGE_WORKER_LEASE_SECONDS * 1000) {
+    throw new Error("Invalid worker configuration for: FORGE_WORKER_HEARTBEAT_MS (must be at most a third of the lease).");
+  }
+  return env;
+}
 
 export type PublicEnv = z.infer<typeof publicEnvSchema>;
 export type ServerEnv = z.infer<typeof serverEnvSchema>;
